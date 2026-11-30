@@ -289,6 +289,10 @@ window.verOC = async function (id) {
   if (s === 'cancelada') {
     botoesVer.push(`<button class="btn btn-success" onclick="restaurarOC(${oc.id})">Restaurar</button>`)
   }
+  // TEMPORÁRIO: admin volta OC aprovada/autorizada pra edição (POST /ocs/:id/reabrir)
+  if (perfil === 'admin' && ['aprovada', 'aguardando_autorizacao'].includes(s)) {
+    botoesVer.push(`<button class="btn btn-warning" onclick="reabrirOC(${oc.id})">↩ Reabrir para edição</button>`)
+  }
 
   document.getElementById('ocs').innerHTML = `
     <div style="margin-top:20px; max-width:900px;">
@@ -1291,6 +1295,16 @@ window.deletarOC = async function (id, numero) {
 }
 
 window.aplicarFiltros = function () { carregarOCs(1) }
+
+// TEMPORÁRIO: remover junto com a rota /ocs/:id/reabrir
+window.reabrirOC = async function (id) {
+  if (!confirm('Reabrir esta OC para edição?\n\nEla volta para "Aguardando aprovação" e as assinaturas de aprovação e autorização são apagadas — vai precisar aprovar e autorizar de novo.')) return
+  const res = await apiFetch(`${API}/ocs/${id}/reabrir`, { method: 'POST' })
+  if (res.ok) { verOC(id) } else {
+    const err = await res.json().catch(() => ({}))
+    alert(err.erro || 'Erro ao reabrir OC')
+  }
+}
 
 window.restaurarOC = async function (id) {
   if (!confirm('Restaurar esta OC? Ela receberá um novo número.')) return

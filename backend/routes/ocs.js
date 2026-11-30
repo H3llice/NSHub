@@ -508,6 +508,30 @@ router.delete('/:id', autenticar, async (req, res) => {
   res.json({ ok: true })
 })
 
+// ─── Reabrir OC aprovada/autorizada (TEMPORÁRIO, só admin) ───────────────────
+// Ferramenta provisória pra corrigir OC que já passou pelas assinaturas: volta
+// pra 'aguardando_aprovacao' (status editável) e apaga as assinaturas de
+// aprovação/autorização, que vão ser refeitas. A do solicitante fica.
+// valorTotal é zerado porque a autorização recalcula. Remover depois.
+router.post('/:id/reabrir', autenticar, exigirPerfil('admin'), async (req, res) => {
+  const id = Number(req.params.id)
+
+  const oc = await prisma.ordemCompra.findUnique({ where: { id } })
+  if (!oc) return res.status(404).json({ erro: 'OC não encontrada' })
+  if (!['aprovada', 'aguardando_autorizacao'].includes(oc.status)) {
+    return res.status(400).json({ erro: `OC não pode ser reaberta neste status (${oc.status})` })
+  }
+
+  const [, reaberta] = await prisma.$transaction([
+    prisma.assinatura.deleteMany({ where: { ocId: id, etapa: { in: ['aprovacao', 'autorizacao'] } } }),
+    prisma.ordemCompra.update({
+      where: { id },
+      data: { status: 'aguardando_aprovacao', valorTotal: null }
+    })
+  ])
+  res.json(reaberta)
+})
+
 // ─── Restaurar OC cancelada ───────────────────────────────────────────────────
 // Mesma regra do cancelamento: só quem criou a OC ou um admin pode restaurar
 router.post('/:id/restaurar', autenticar, async (req, res) => {
