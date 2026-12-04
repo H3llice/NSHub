@@ -17,12 +17,33 @@ function badgeStatus(status) {
   return `<span style="background:${s.cor}; color:white; padding:2px 8px; border-radius:12px; font-size:12px;">${esc(s.texto)}</span>`
 }
 
+// ─── Condição física (separada do status — ver Balsa.condicao no schema) ────────
+// Condenada não pode ser locada nem vendida (o backend recusa); a inspecionar
+// pode, mas a tela avisa. Mesma lista em routes/estoque.js (CONDICOES_VALIDAS).
+const CONDICAO_LABEL = {
+  a_inspecionar: { texto: 'A inspecionar', cor: '#fd7e14' },
+  inspecionada: { texto: 'Inspecionada', cor: '#198754' },
+  condenada: { texto: 'Condenada', cor: '#dc3545' },
+}
+
+function badgeCondicao(condicao) {
+  const c = CONDICAO_LABEL[condicao] || { texto: condicao || '-', cor: '#6c757d' }
+  return `<span style="border:1px solid ${c.cor}; color:${c.cor}; padding:1px 8px; border-radius:12px; font-size:12px; white-space:nowrap;">${esc(c.texto)}</span>`
+}
+
+function opcoesCondicao(selecionada) {
+  return Object.entries(CONDICAO_LABEL)
+    .map(([valor, { texto }]) => `<option value="${valor}" ${valor === selecionada ? 'selected' : ''}>${texto}</option>`)
+    .join('')
+}
+
 // ─── Patrimônio automático (SIGLA-NNN) ────────────────────────────────────────
 // Escolhe-se só a sigla; o número sai no backend (routes/estoque.js, mesma lista).
 const SIGLAS_PATRIMONIO = [
   { sigla: 'NSB', nome: 'Balsa de locação Natal Safety' },
   { sigla: 'NS', nome: 'Balsa nova para venda' },
   { sigla: 'SB', nome: 'Superbraço' },
+  { sigla: 'SSB', nome: 'Balsa Salvador Safety' },
 ]
 const SIGLA_PADRAO = { locacao: 'NSB', venda: 'NS' }
 
@@ -78,7 +99,7 @@ const balsasSelecionadas = { locacao: new Set(), venda: new Set() }
 const balsasVisiveis = { locacao: [], venda: [] }
 
 // Coluna do checkbox + coluna de ações só existem pra quem gerencia
-const COLUNAS_TABELA = podeGerenciar ? 11 : 9
+const COLUNAS_TABELA = podeGerenciar ? 12 : 10
 
 // ===== RENDERIZA A PÁGINA DE ESTOQUE (locação ou venda) ======================
 // finalidade: 'locacao' | 'venda'
@@ -143,6 +164,13 @@ export function inicializarEstoque(finalidade) {
         <label style="font-size:12px;">Capacidade</label>
         <input type="number" id="filtro-capacidade-${finalidade}" class="form-control form-control-sm" oninput="aplicarFiltrosBalsa('${finalidade}')">
       </div>
+      <div>
+        <label style="font-size:12px;">Condição</label>
+        <select id="filtro-condicao-${finalidade}" class="form-control form-control-sm" onchange="aplicarFiltrosBalsa('${finalidade}')">
+          <option value="">Todas</option>
+          ${opcoesCondicao(null)}
+        </select>
+      </div>
       <!-- Duas colunas do grid: numa só os botões quebravam o texto e ficavam mais altos que os campos -->
       <div style="grid-column: span 2; display:flex; gap:8px;">
         <button class="btn btn-sm btn-outline-secondary" style="flex:1; white-space:nowrap;" onclick="limparFiltrosBalsa('${finalidade}')">Limpar filtros</button>
@@ -168,6 +196,7 @@ export function inicializarEstoque(finalidade) {
             <th>Tipo</th>
             <th>Armazém</th>
             <th>Status</th>
+            <th>Condição</th>
             ${podeGerenciar ? '<th class="col-acoes">Ações</th>' : ''}
           </tr>
         </thead>
@@ -185,7 +214,7 @@ export function inicializarEstoque(finalidade) {
 const CAMPO_ORDEM = 'capacidade'
 const DIRECAO_ORDEM = 'asc'
 
-const CAMPOS_FILTRO = ['numeroSerie', 'patrimonio', 'fabricante', 'modelo', 'tipo', 'armazem', 'anoMin', 'anoMax', 'capacidade']
+const CAMPOS_FILTRO = ['numeroSerie', 'patrimonio', 'fabricante', 'modelo', 'tipo', 'armazem', 'anoMin', 'anoMax', 'capacidade', 'condicao']
 
 // ===== CARREGA BALSAS DO BACKEND ==============================================
 // disponivel | locado | vendido | todas (seletor "Mostrar" — ver lerSituacao em routes/estoque.js)
@@ -272,6 +301,8 @@ function aplicarFiltros(finalidade, situacao) {
   if (anoMin !== null) balsas = balsas.filter(b => b.anoFabricacao >= anoMin)
   if (anoMax !== null) balsas = balsas.filter(b => b.anoFabricacao <= anoMax)
   if (capacidade !== null) balsas = balsas.filter(b => b.capacidade === capacidade)
+  const fCondicao = document.getElementById(`filtro-condicao-${finalidade}`)?.value
+  if (fCondicao) balsas = balsas.filter(b => b.condicao === fCondicao)
 
   balsas.sort((a, b) => {
     let valA = a[CAMPO_ORDEM]
@@ -320,15 +351,16 @@ function renderizarTabela(finalidade, balsas) {
       <td>${esc(b.tipo)}</td>
       <td>${esc(b.armazem || '-')}</td>
       <td>${badgeStatus(b.status)}</td>
+      <td>${badgeCondicao(b.condicao)}</td>
       ${podeGerenciar ? `
         <td class="col-acoes">
           <div style="display:flex; flex-wrap:wrap; gap:6px;">
             <button class="btn btn-sm btn-info" onclick="editarBalsa(${b.id}, '${finalidade}')">Editar</button>
-            ${b.status === 'disponivel' && finalidade === 'locacao'
-        ? `<button class="btn btn-sm btn-warning" onclick="marcarLocadaBalsa(${esc(JSON.stringify({ id: b.id, nome: b.patrimonio || b.numeroSerie }))}, '${finalidade}')">Marcar locado</button>`
+            ${b.status === 'disponivel' && b.condicao !== 'condenada' && finalidade === 'locacao'
+        ? `<button class="btn btn-sm btn-warning" onclick="marcarLocadaBalsa(${esc(JSON.stringify({ id: b.id, nome: b.patrimonio || b.numeroSerie, condicao: b.condicao }))}, '${finalidade}')">Marcar locado</button>`
         : ''}
-            ${b.status === 'disponivel'
-        ? `<button class="btn btn-sm btn-secondary" onclick="marcarStatusBalsa(${b.id}, 'vendido', '${finalidade}')">Marcar vendido</button>`
+            ${b.status === 'disponivel' && b.condicao !== 'condenada'
+        ? `<button class="btn btn-sm btn-secondary" onclick="marcarStatusBalsa(${b.id}, 'vendido', '${finalidade}', '${b.condicao}')">Marcar vendido</button>`
         : ''}
             ${b.status !== 'disponivel'
         ? `<button class="btn btn-sm btn-success" onclick="marcarStatusBalsa(${b.id}, 'disponivel', '${finalidade}')">Reativar</button>`
@@ -378,21 +410,60 @@ function atualizarBarraSelecao(finalidade) {
     return
   }
 
-  // Locar/Vender só com todas disponíveis (o contrato/venda não aceita balsa
-  // ocupada); "Marcar como disponível" age só nas que não estão disponíveis
+  // Locar/Vender só com todas disponíveis e nenhuma condenada (o contrato/venda
+  // recusa); "Marcar como disponível" age só nas que não estão disponíveis
   const marcadas = (balsasCache[finalidade] || []).filter(b => selecionadas.has(b.id))
   const indisponiveis = marcadas.filter(b => b.status !== 'disponivel').length
+  const condenadas = marcadas.filter(b => b.condicao === 'condenada').length
+  const aInspecionar = marcadas.filter(b => b.condicao === 'a_inspecionar').length
   const rotuloLote = finalidade === 'locacao' ? 'Locar selecionadas' : 'Vender selecionadas'
+
+  let acaoPrincipal
+  if (indisponiveis > 0) {
+    acaoPrincipal = `<button class="btn btn-sm btn-success" onclick="marcarDisponivelLote('${finalidade}')">Marcar como disponível${indisponiveis < qtd ? ` (${indisponiveis})` : ''}</button>
+         ${indisponiveis < qtd ? `<small style="color:#666;">${rotuloLote} só com todas disponíveis</small>` : ''}`
+  } else if (condenadas > 0) {
+    acaoPrincipal = `<small style="color:#dc3545;">${condenadas} condenada(s) na seleção — não dá pra ${finalidade === 'locacao' ? 'locar' : 'vender'}</small>`
+  } else {
+    acaoPrincipal = `<button class="btn btn-sm btn-primary" onclick="abrirFormularioLoteBalsas('${finalidade}')">${rotuloLote}</button>
+         ${aInspecionar > 0 ? `<small style="color:#fd7e14;">${aInspecionar} ainda a inspecionar</small>` : ''}`
+  }
 
   barra.style.display = 'flex'
   barra.innerHTML = `
     <strong>${qtd} balsa(s) selecionada(s)</strong>
-    ${indisponiveis === 0
-      ? `<button class="btn btn-sm btn-primary" onclick="abrirFormularioLoteBalsas('${finalidade}')">${rotuloLote}</button>`
-      : `<button class="btn btn-sm btn-success" onclick="marcarDisponivelLote('${finalidade}')">Marcar como disponível${indisponiveis < qtd ? ` (${indisponiveis})` : ''}</button>
-         ${indisponiveis < qtd ? `<small style="color:#666;">${rotuloLote} só com todas disponíveis</small>` : ''}`}
+    ${acaoPrincipal}
+    <span style="display:flex; align-items:center; gap:4px; margin-left:8px;">
+      <select id="condicao-lote-${finalidade}" class="form-control form-control-sm" style="width:auto;">
+        <option value="">Trocar condição...</option>
+        ${opcoesCondicao(null)}
+      </select>
+      <button class="btn btn-sm btn-outline-primary" onclick="marcarCondicaoLote('${finalidade}')">Aplicar</button>
+    </span>
     <button class="btn btn-sm btn-outline-secondary" onclick="limparSelecaoBalsas('${finalidade}')">Limpar seleção</button>
   `
+}
+
+// Inspeção em lote: troca a condição das selecionadas (POST /estoque/condicao-lote)
+window.marcarCondicaoLote = async function (finalidade) {
+  const condicao = document.getElementById(`condicao-lote-${finalidade}`)?.value
+  if (!condicao) { alert('Escolha a condição!'); return }
+  const selecionadas = balsasSelecionadas[finalidade]
+  const ids = (balsasCache[finalidade] || []).filter(b => selecionadas.has(b.id)).map(b => b.id)
+  if (ids.length === 0) return
+  if (!confirm(`Marcar ${ids.length} balsa(s) como "${CONDICAO_LABEL[condicao].texto}"?`)) return
+
+  const res = await apiJson(`${API}/estoque/condicao-lote`, {
+    method: 'POST',
+    body: JSON.stringify({ ids, condicao })
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    alert('Erro: ' + (err.erro || 'Falha ao trocar a condição'))
+    return
+  }
+  selecionadas.clear()
+  carregarBalsas(finalidade)
 }
 
 // Mesmo efeito do "Reativar" de cada linha, em várias de uma vez
@@ -692,11 +763,15 @@ window.salvarLoteBalsas = async function (finalidade) {
 }
 
 // ===== MARCAR LOCADA =========================================================
-// Balsa só fica locada através de contrato. O "Marcar locado" pede o mínimo —
-// pra quem (cliente) e quando vence — e cria um contrato de locação sem valores
-// por trás (POST /contratos). Assim a balsa aparece no aviso de contrato vencido
-// da tela Início e sai pelo Encerrar/Renovar como qualquer outra.
-window.marcarLocadaBalsa = function (balsa, finalidade) {
+// Balsa só fica locada através de contrato. O "Marcar locado" tem dois caminhos:
+// - contrato existente: entra como aditivo (POST /contratos/:id/balsas);
+// - novo: pede o mínimo — pra quem (cliente) e quando vence — e cria um contrato
+//   de locação sem valores (POST /contratos).
+// Assim a balsa aparece no aviso de contrato vencido da tela Início e sai pelo
+// Encerrar/Renovar como qualquer outra.
+window.marcarLocadaBalsa = async function (balsa, finalidade) {
+  const ativos = await apiDados(`${API}/contratos/ativos-resumo`, { semAviso: true }).catch(() => [])
+  const dataPuraBr = d => d ? new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : 'sem data de fim'
   let clienteId = null
   const hoje = new Date().toISOString().split('T')[0]
   const modal = document.createElement('div')
@@ -707,6 +782,25 @@ window.marcarLocadaBalsa = function (balsa, finalidade) {
   modal.innerHTML = `
     <div style="background:white; border-radius:8px; padding:24px; width:480px; max-width:92vw;">
       <h5 style="margin-bottom:8px;">Marcar ${esc(balsa.nome)} como locada</h5>
+      ${balsa.condicao === 'a_inspecionar' ? '<p style="font-size:13px; color:#fd7e14; margin-bottom:8px;">Atenção: esta balsa ainda está <strong>a inspecionar</strong>.</p>' : ''}
+      <div style="display:flex; gap:16px; margin-bottom:12px; font-size:14px;">
+        <label style="cursor:pointer;"><input type="radio" name="modo-locar" value="existente" ${ativos.length ? 'checked' : 'disabled'}> Contrato existente</label>
+        <label style="cursor:pointer;"><input type="radio" name="modo-locar" value="novo" ${ativos.length ? '' : 'checked'}> Novo contrato</label>
+      </div>
+
+      <div data-campo="blocoExistente" style="display:${ativos.length ? 'block' : 'none'};">
+        <p style="font-size:13px; color:#666;">A balsa entra no contrato como um novo aditivo; o valor informado soma no valor do contrato.</p>
+        <div style="margin-bottom:12px;">
+          <label>Contrato *</label>
+          <select class="form-control" data-campo="contratoId">
+            <option value="">Selecione...</option>
+            ${ativos.map(c => `<option value="${c.id}">${c.numero}.${c.ano} — ${esc(c.cliente?.nome)} (fim: ${dataPuraBr(c.dataFim)})</option>`).join('')}
+          </select>
+        </div>
+        <div><label>Valor da balsa</label><input type="number" step="0.01" min="0" class="form-control" data-campo="valor"></div>
+      </div>
+
+      <div data-campo="blocoNovo" style="display:${ativos.length ? 'none' : 'block'};">
       <p style="font-size:13px; color:#666;">Cria um contrato de locação simples (sem valores) com esta balsa. Valores e condições podem ser completados depois no contrato.</p>
       <div style="position:relative; margin-bottom:12px;">
         <label>Cliente * <small style="color:#999;">(busca por nome ou CPF/CNPJ)</small></label>
@@ -729,6 +823,7 @@ window.marcarLocadaBalsa = function (balsa, finalidade) {
         <div><label>Início *</label><input type="date" class="form-control" data-campo="dataInicio" value="${hoje}"></div>
         <div><label>Vencimento (fim) *</label><input type="date" class="form-control" data-campo="dataFim"></div>
       </div>
+      </div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
         <button class="btn btn-secondary" data-acao="fechar">Voltar</button>
         <button class="btn btn-warning" data-acao="confirmar">Marcar locada</button>
@@ -737,6 +832,20 @@ window.marcarLocadaBalsa = function (balsa, finalidade) {
   `
   const el = nome => modal.querySelector(`[data-campo="${nome}"]`)
   const sugestoes = el('sugestoes')
+  const modo = () => modal.querySelector('input[name="modo-locar"]:checked')?.value
+  modal.querySelectorAll('input[name="modo-locar"]').forEach(r => {
+    r.onchange = () => {
+      el('blocoExistente').style.display = modo() === 'existente' ? 'block' : 'none'
+      el('blocoNovo').style.display = modo() === 'novo' ? 'block' : 'none'
+    }
+  })
+
+  const concluir = msg => {
+    modal.remove()
+    alert(msg)
+    if (document.getElementById(`tabela-balsas-${finalidade}`)) carregarBalsas(finalidade)
+    else inicializarEstoqueWrapper(finalidade)
+  }
 
   el('busca').oninput = async (e) => {
     clienteId = null
@@ -764,6 +873,25 @@ window.marcarLocadaBalsa = function (balsa, finalidade) {
 
   modal.querySelector('[data-acao="fechar"]').onclick = () => modal.remove()
   modal.querySelector('[data-acao="confirmar"]').onclick = async (e) => {
+    if (modo() === 'existente') {
+      const contratoId = el('contratoId').value
+      if (!contratoId) { alert('Escolha o contrato!'); return }
+      e.target.disabled = true
+      const res = await apiJson(`${API}/contratos/${contratoId}/balsas`, {
+        method: 'POST',
+        body: JSON.stringify({ balsas: [{ balsaId: balsa.id, valor: el('valor').value || null }] })
+      })
+      e.target.disabled = false
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        alert('Erro ao incluir no contrato: ' + (err.erro || ''))
+        return
+      }
+      const c = await res.json()
+      concluir(`Balsa locada — incluída no contrato ${c.numero}.${c.ano}.`)
+      return
+    }
+
     const dataInicio = el('dataInicio').value
     const dataFim = el('dataFim').value
     if (!dataInicio || !dataFim) { alert('Informe o início e o vencimento da locação!'); return }
@@ -800,22 +928,20 @@ window.marcarLocadaBalsa = function (balsa, finalidade) {
       return
     }
     const contrato = await res.json()
-    modal.remove()
-    alert(`Balsa locada — contrato ${contrato.numero}.${contrato.ano} criado.`)
-    if (document.getElementById(`tabela-balsas-${finalidade}`)) carregarBalsas(finalidade)
-    else inicializarEstoqueWrapper(finalidade)
+    concluir(`Balsa locada — contrato ${contrato.numero}.${contrato.ano} criado.`)
   }
   document.body.appendChild(modal)
 }
 
 // ===== MARCA STATUS (vendido / disponível novamente) ==========================
 // "locado" não passa por aqui — ver marcarLocadaBalsa
-window.marcarStatusBalsa = async function (id, status, finalidade) {
+window.marcarStatusBalsa = async function (id, status, finalidade, condicao) {
   const confirmacoes = {
     vendido: 'Marcar esta balsa como vendida? Ela sairá da lista de disponíveis.',
     disponivel: 'Marcar esta balsa como disponível novamente?',
   }
-  if (!confirm(confirmacoes[status] || 'Confirmar alteração de status?')) return
+  const aviso = status === 'vendido' && condicao === 'a_inspecionar' ? '\n\nAtenção: esta balsa ainda está a inspecionar.' : ''
+  if (!confirm((confirmacoes[status] || 'Confirmar alteração de status?') + aviso)) return
 
   const res = await apiJson(`${API}/estoque/${id}`, {
     method: 'PUT',
@@ -975,6 +1101,7 @@ window.abrirFormularioBalsa = function (finalidade) {
         <div><label>Tipo *</label><input type="text" id="balsa-tipo" class="form-control" placeholder="Ex: balsa, baleeira..."></div>
         <div><label>Patrimônio * <small style="color:#999;">(número automático)</small></label>${selectSiglaPatrimonio({ selecionada: SIGLA_PADRAO[finalidade] })}</div>
         <div><label>Armazém</label><input type="text" id="balsa-armazem" class="form-control"></div>
+        <div><label>Condição</label><select id="balsa-condicao" class="form-control">${opcoesCondicao('a_inspecionar')}</select></div>
         <div style="grid-column:span 2;"><label>Observações</label><textarea id="balsa-observacoes" class="form-control" rows="3"></textarea></div>
       </div>
 
@@ -1000,6 +1127,7 @@ window.salvarBalsa = async function (finalidade) {
     siglaPatrimonio: document.getElementById('balsa-siglaPatrimonio').value,
     armazem: document.getElementById('balsa-armazem').value.trim(),
     observacoes: document.getElementById('balsa-observacoes').value.trim(),
+    condicao: document.getElementById('balsa-condicao').value,
     finalidade,
   }
 
@@ -1035,7 +1163,7 @@ window.editarBalsa = async function (id, finalidade) {
   document.getElementById(containerId).innerHTML = `
     <div style="margin-top:20px; max-width:700px;">
       <button class="btn btn-secondary" onclick="inicializarEstoqueWrapper('${finalidade}')">← Voltar</button>
-      <h3 style="margin:20px 0;">Editar Balsa ${badgeStatus(b.status)}</h3>
+      <h3 style="margin:20px 0;">Editar Balsa ${badgeStatus(b.status)} ${badgeCondicao(b.condicao)}</h3>
 
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
         <div><label>Fabricante *</label><input type="text" id="balsa-fabricante" class="form-control" value="${esc(b.fabricante)}"></div>
@@ -1055,6 +1183,7 @@ window.editarBalsa = async function (id, finalidade) {
             <option value="venda" ${b.finalidade === 'venda' ? 'selected' : ''}>Venda</option>
           </select>
         </div>
+        <div><label>Condição</label><select id="balsa-condicao" class="form-control">${opcoesCondicao(b.condicao)}</select></div>
         <div style="grid-column:span 2;"><label>Observações</label><textarea id="balsa-observacoes" class="form-control" rows="3">${esc(b.observacoes)}</textarea></div>
       </div>
 
@@ -1064,11 +1193,11 @@ window.editarBalsa = async function (id, finalidade) {
 
       <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:20px;">
         <button type="button" class="btn btn-success" onclick="atualizarBalsa(${b.id}, '${finalidade}', ${esc(JSON.stringify(b.patrimonio || ''))})">Salvar Alterações</button>
-        ${b.status === 'disponivel' && finalidade === 'locacao'
-      ? `<button type="button" class="btn btn-warning" onclick="marcarLocadaBalsa(${esc(JSON.stringify({ id: b.id, nome: b.patrimonio || b.numeroSerie }))}, '${finalidade}')">Marcar locado</button>`
+        ${b.status === 'disponivel' && b.condicao !== 'condenada' && finalidade === 'locacao'
+      ? `<button type="button" class="btn btn-warning" onclick="marcarLocadaBalsa(${esc(JSON.stringify({ id: b.id, nome: b.patrimonio || b.numeroSerie, condicao: b.condicao }))}, '${finalidade}')">Marcar locado</button>`
       : ''}
-        ${b.status === 'disponivel'
-      ? `<button type="button" class="btn btn-secondary" onclick="marcarStatusBalsa(${b.id}, 'vendido', '${finalidade}')">Marcar vendido</button>`
+        ${b.status === 'disponivel' && b.condicao !== 'condenada'
+      ? `<button type="button" class="btn btn-secondary" onclick="marcarStatusBalsa(${b.id}, 'vendido', '${finalidade}', '${b.condicao}')">Marcar vendido</button>`
       : ''}
         ${b.status !== 'disponivel'
       ? `<button type="button" class="btn btn-success" onclick="marcarStatusBalsa(${b.id}, 'disponivel', '${finalidade}')">Reativar</button>`
@@ -1091,6 +1220,7 @@ window.atualizarBalsa = async function (id, finalidadeOrigem, patrimonioAtual) {
     siglaPatrimonio: document.getElementById('balsa-siglaPatrimonio').value,
     armazem: document.getElementById('balsa-armazem').value.trim(),
     observacoes: document.getElementById('balsa-observacoes').value.trim(),
+    condicao: document.getElementById('balsa-condicao').value,
     finalidade: document.getElementById('balsa-finalidade').value,
   }
 

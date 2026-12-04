@@ -310,6 +310,12 @@ model Balsa {
   status String @default("disponivel")
   // status: disponivel | locado | vendido
 
+  // Condição física, independente do status (regra do usuário, 2026-12-04):
+  // a_inspecionar | inspecionada (pronta pra locar/vender) | condenada.
+  // Condenada não entra em contrato nem venda; devolução de locação volta pra
+  // a_inspecionar. Default cobre as balsas que já existiam.
+  condicao String @default("a_inspecionar")
+
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
 

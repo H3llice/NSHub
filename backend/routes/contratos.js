@@ -138,6 +138,17 @@ router.get('/vencidos', autenticar, exigirPerfil('admin', 'gerente'), async (req
   res.json(contratos)
 })
 
+// ─── Contratos ativos, resumido (escolher contrato no "Marcar locado" do estoque) ─
+// Sem paginação e sem valores: só o que identifica o contrato
+router.get('/ativos-resumo', autenticar, exigirPerfil(...PERFIS_GESTAO), async (req, res) => {
+  const contratos = await prisma.contrato.findMany({
+    where: { status: 'ativo' },
+    select: { id: true, numero: true, ano: true, dataFim: true, cliente: { select: { nome: true } } },
+    orderBy: [{ ano: 'desc' }, { numero: 'desc' }]
+  })
+  res.json(contratos)
+})
+
 // ═══════════════════════════════ DOCUMENTOS ══════════════════════════════════════
 
 // ─── Abrir documento (link em nova aba, token via ?token=) ────────────────────
@@ -244,6 +255,11 @@ async function validarBalsasParaLocacao(balsaIds) {
   const indisponiveis = balsasEncontradas.filter(b => b.status !== 'disponivel')
   if (indisponiveis.length > 0) {
     return `As seguintes balsas não estão disponíveis: ${indisponiveis.map(b => b.numeroSerie).join(', ')}`
+  }
+
+  const condenadas = balsasEncontradas.filter(b => b.condicao === 'condenada')
+  if (condenadas.length > 0) {
+    return `As seguintes balsas estão condenadas: ${condenadas.map(b => b.patrimonio || b.numeroSerie).join(', ')}`
   }
 
   return null
@@ -405,6 +421,8 @@ router.post('/:id/balsas/:contratoBalsaId/devolucao', autenticar, exigirPerfil(.
     })
 
     await tx.balsa.updateMany({ where: { id: vinculo.balsaId, status: 'locado' }, data: { status: 'disponivel' } })
+    // Voltou do cliente: precisa de nova inspeção antes de sair de novo (condenada continua condenada)
+    await tx.balsa.updateMany({ where: { id: vinculo.balsaId, condicao: 'inspecionada' }, data: { condicao: 'a_inspecionar' } })
 
     const novoValor = contrato.valor != null
       ? Math.max(0, contrato.valor - deltaValorContrato(contrato, vinculo.valor))
@@ -587,6 +605,15 @@ router.put('/:id', autenticar, exigirPerfil(...PERFIS_GESTAO), async (req, res) 
         where: { id: { in: noContrato.map(cb => cb.balsaId) }, status: { in: ['locado', 'vendido'] } },
         data: { status: 'disponivel' }
       })
+
+      // Encerrar = as balsas voltaram do cliente: nova inspeção antes de sair de
+      // novo (mesma regra da devolução avulsa). Cancelar não mexe na condição.
+      if (encerrando) {
+        await tx.balsa.updateMany({
+          where: { id: { in: noContrato.map(cb => cb.balsaId) }, condicao: 'inspecionada' },
+          data: { condicao: 'a_inspecionar' }
+        })
+      }
     }
 
     // Permite corrigir o valor individual de balsas já vinculadas — não adiciona/remove balsas do contrato

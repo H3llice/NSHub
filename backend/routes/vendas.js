@@ -106,6 +106,13 @@ router.post('/', autenticar, exigirPerfil('admin', 'gerente', 'vendedor'), async
     })
   }
 
+  const condenadas = balsasEncontradas.filter(b => b.condicao === 'condenada')
+  if (condenadas.length > 0) {
+    return res.status(400).json({
+      erro: `As seguintes balsas estão condenadas: ${condenadas.map(b => b.patrimonio || b.numeroSerie).join(', ')}`
+    })
+  }
+
   const ano = new Date().getFullYear()
   const ultima = await prisma.venda.findFirst({
     where: { ano },

@@ -12,13 +12,17 @@ const router = Router()
 
 const FINALIDADES_VALIDAS = ['locacao', 'venda']
 const STATUS_VALIDOS = ['disponivel', 'locado', 'vendido']
+// Condição física, separada do status (ver Balsa.condicao no schema). Condenada
+// não pode ser locada nem vendida — contratos.js e vendas.js recusam também.
+// Lista repetida em js/modules/estoque.js (CONDICAO_LABEL).
+const CONDICOES_VALIDAS = ['a_inspecionar', 'inspecionada', 'condenada']
 
 // ─── Patrimônio automático: SIGLA-NNN ─────────────────────────────────────────
 // Quem cadastra/edita só escolhe a sigla; o número é o maior já usado naquela
 // sigla + 1 (3 dígitos, NSB-001; passa de 999 sem problema, NSB-1000).
 // Patrimônios antigos fora do formato ficam como estão até alguém trocar a
 // sigla na edição. Lista de siglas repetida em js/modules/estoque.js (SIGLAS_PATRIMONIO).
-const SIGLAS_PATRIMONIO = ['NSB', 'NS', 'SB']
+const SIGLAS_PATRIMONIO = ['NSB', 'NS', 'SB', 'SSB']
 const FORMATO_PATRIMONIO = /^([A-Z]+)-(\d+)$/
 
 // Sigla do patrimônio, se ele já estiver no formato novo (senão null)
@@ -71,12 +75,20 @@ const upload = multer({
 
 // ─── Situação (filtro de status da tela de estoque) ─────────────────────────────
 // ?situacao=disponivel | locado | vendido | todas. Sem situacao vale o formato
-// antigo (?todas=1 = todas; nada = só disponíveis), que é o que contratos.js e
-// vendas.js usam pra listar balsas livres.
+// antigo (?todas=1 = todas; nada = 'livres'), que é o que os formulários de
+// contrato/venda e o painel da tela Início usam: 'livres' = disponíveis que dá
+// pra locar/vender, ou seja, sem as condenadas. A tela de estoque manda
+// situacao=disponivel explícito e vê as condenadas também.
 const SITUACOES = ['disponivel', 'locado', 'vendido', 'todas']
 function lerSituacao(query) {
   if (SITUACOES.includes(query.situacao)) return query.situacao
-  return query.todas ? 'todas' : 'disponivel'
+  return query.todas ? 'todas' : 'livres'
+}
+
+function whereSituacao(situacao) {
+  if (situacao === 'todas') return {}
+  if (situacao === 'livres') return { status: 'disponivel', condicao: { not: 'condenada' } }
+  return { status: situacao }
 }
 
 // ─── Listar balsas ─────────────────────────────────────────────────────────────
@@ -94,9 +106,7 @@ router.get('/', autenticar, async (req, res) => {
     where.finalidade = finalidade
   }
 
-  if (situacao !== 'todas') {
-    where.status = situacao
-  }
+  Object.assign(where, whereSituacao(situacao))
 
   const balsas = await prisma.balsa.findMany({
     where,
@@ -111,6 +121,8 @@ router.get('/', autenticar, async (req, res) => {
 // Os filtros são os mesmos da tela (js/modules/estoque.js → aplicarFiltros) e
 // com a mesma regra: texto é "contém" sem diferenciar maiúscula, capacidade é
 // exata e ano é faixa. Se mudar lá, mudar aqui, senão o PDF sai diferente da tabela.
+const CONDICAO_TEXTO = { a_inspecionar: 'A inspecionar', inspecionada: 'Inspecionada', condenada: 'Condenada' }
+
 const FILTROS_TEXTO_PDF = [
   { campo: 'numeroSerie', rotulo: 'Nº Série' },
   { campo: 'patrimonio', rotulo: 'Patrimônio' },
@@ -127,8 +139,8 @@ router.get('/pdf', autenticar, async (req, res) => {
     return res.status(400).json({ erro: `Finalidade inválida. Use: ${FINALIDADES_VALIDAS.join(', ')}` })
   }
 
-  const where = { finalidade }
-  if (situacao !== 'todas') where.status = situacao
+  const where = { finalidade, ...whereSituacao(situacao) }
+  if (CONDICOES_VALIDAS.includes(req.query.condicao)) where.condicao = req.query.condicao
   let balsas = await prisma.balsa.findMany({ where, orderBy: { capacidade: 'asc' } })
 
   const filtros = []
@@ -149,6 +161,7 @@ router.get('/pdf', autenticar, async (req, res) => {
   if (anoMin !== null) { balsas = balsas.filter(b => b.anoFabricacao >= anoMin); filtros.push(`Ano mín.: ${anoMin}`) }
   if (anoMax !== null) { balsas = balsas.filter(b => b.anoFabricacao <= anoMax); filtros.push(`Ano máx.: ${anoMax}`) }
   if (capacidade !== null) { balsas = balsas.filter(b => b.capacidade === capacidade); filtros.push(`Capacidade: ${capacidade}`) }
+  if (where.condicao) filtros.push(`Condição: ${CONDICAO_TEXTO[where.condicao]}`)
 
   // Contrato em que cada balsa locada está agora (passagem sem devolvidaEm).
   // Map balsaId → { numero, ano, cliente, dataFim }
@@ -270,7 +283,7 @@ router.get('/:id', autenticar, async (req, res) => {
 router.post('/', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) => {
   const {
     fabricante, numeroSerie, modelo, anoFabricacao,
-    capacidade, tipo, armazem, finalidade, observacoes
+    capacidade, tipo, armazem, finalidade, observacoes, condicao
   } = req.body
   const sigla = String(req.body.siglaPatrimonio || '').toUpperCase()
 
@@ -284,6 +297,10 @@ router.post('/', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) 
 
   if (!FINALIDADES_VALIDAS.includes(finalidade)) {
     return res.status(400).json({ erro: `Finalidade inválida. Use: ${FINALIDADES_VALIDAS.join(', ')}` })
+  }
+
+  if (condicao && !CONDICOES_VALIDAS.includes(condicao)) {
+    return res.status(400).json({ erro: `Condição inválida. Use: ${CONDICOES_VALIDAS.join(', ')}` })
   }
 
   const existe = await prisma.balsa.findUnique({ where: { numeroSerie } })
@@ -302,7 +319,8 @@ router.post('/', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) 
       armazem: armazem || null,
       patrimonio,
       observacoes: observacoes || null,
-      finalidade
+      finalidade,
+      ...(condicao ? { condicao } : {})
     }
   }))
 
@@ -324,13 +342,31 @@ router.post('/disponivel-lote', autenticar, exigirPerfil('admin', 'gerente'), as
   res.json({ atualizadas: count })
 })
 
+// ─── Trocar a condição de várias balsas (inspeção em lote) ─────────────────────
+// POST /estoque/condicao-lote { ids: [...], condicao }. Condenar balsa locada é
+// permitido (pode ter sido condenada na vistoria em campo); ela só não entra em
+// contrato/venda novo.
+router.post('/condicao-lote', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) => {
+  const ids = Array.isArray(req.body.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : []
+  if (ids.length === 0) return res.status(400).json({ erro: 'Selecione ao menos uma balsa' })
+  if (!CONDICOES_VALIDAS.includes(req.body.condicao)) {
+    return res.status(400).json({ erro: `Condição inválida. Use: ${CONDICOES_VALIDAS.join(', ')}` })
+  }
+
+  const { count } = await prisma.balsa.updateMany({
+    where: { id: { in: ids } },
+    data: { condicao: req.body.condicao }
+  })
+  res.json({ atualizadas: count })
+})
+
 // ─── Editar balsa — inclui trocar status: disponivel | locado | vendido (só admin e gerente) ─
 // 'locado' só passa se a balsa estiver num contrato ativo (ver abaixo)
 router.put('/:id', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) => {
   const id = Number(req.params.id)
   const {
     fabricante, numeroSerie, modelo, anoFabricacao,
-    capacidade, tipo, armazem, finalidade, status, observacoes
+    capacidade, tipo, armazem, finalidade, status, observacoes, condicao
   } = req.body
 
   const dados = {}
@@ -342,6 +378,13 @@ router.put('/:id', autenticar, exigirPerfil('admin', 'gerente'), async (req, res
   if (tipo) dados.tipo = tipo
   if (armazem !== undefined) dados.armazem = armazem || null
   if (observacoes !== undefined) dados.observacoes = observacoes || null
+
+  if (condicao) {
+    if (!CONDICOES_VALIDAS.includes(condicao)) {
+      return res.status(400).json({ erro: `Condição inválida. Use: ${CONDICOES_VALIDAS.join(', ')}` })
+    }
+    dados.condicao = condicao
+  }
 
   // Patrimônio não se digita: vem só a sigla. Sigla igual à atual = mantém o
   // número; diferente (ou balsa antiga fora do formato) = gera número novo.
@@ -379,6 +422,13 @@ router.put('/:id', autenticar, exigirPerfil('admin', 'gerente'), async (req, res
       })
       if (!emContrato) {
         return res.status(400).json({ erro: 'Balsa só fica locada através de um contrato de locação — crie o contrato (ou inclua a balsa num contrato ativo)' })
+      }
+    }
+    // Condenada não é vendida — vale a condição que fica gravada (a nova, se vier junto)
+    if (status === 'vendido') {
+      const atual = await prisma.balsa.findUnique({ where: { id }, select: { condicao: true } })
+      if ((dados.condicao || atual?.condicao) === 'condenada') {
+        return res.status(400).json({ erro: 'Balsa condenada não pode ser vendida' })
       }
     }
     dados.status = status

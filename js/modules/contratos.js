@@ -558,7 +558,7 @@ window.verContrato = async function (id) {
                 <label style="font-size:12px;">Balsa disponível</label>
                 <select id="aditivo-balsa-${c.id}" class="form-control form-control-sm">
                   <option value="">Selecione...</option>
-                  ${disponiveis.map(b => `<option value="${b.id}">${b.patrimonio ? esc(b.patrimonio) + ' · ' : ''}${esc(b.numeroSerie)} — ${esc(b.fabricante)} ${esc(b.modelo)}, capacidade ${esc(b.capacidade)}</option>`).join('')}
+                  ${disponiveis.map(b => `<option value="${b.id}">${b.patrimonio ? esc(b.patrimonio) + ' · ' : ''}${esc(b.numeroSerie)} — ${esc(b.fabricante)} ${esc(b.modelo)}, capacidade ${esc(b.capacidade)}${b.condicao === 'a_inspecionar' ? ' (a inspecionar)' : ''}</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -754,7 +754,7 @@ function renderizarListaBalsasContrato(lista) {
           <input type="checkbox" value="${b.id}" class="checkbox-balsa-contrato"
             ${marcado ? 'checked' : ''}
             onchange="toggleBalsaSelecionada(${b.id}, this.checked)">
-          <span>${b.patrimonio ? esc(b.patrimonio) + ' · ' : ''}${esc(b.numeroSerie)} — ${esc(b.fabricante)} ${esc(b.modelo)}, capacidade ${esc(b.capacidade)}</span>
+          <span>${b.patrimonio ? esc(b.patrimonio) + ' · ' : ''}${esc(b.numeroSerie)} — ${esc(b.fabricante)} ${esc(b.modelo)}, capacidade ${esc(b.capacidade)}${b.condicao === 'a_inspecionar' ? ' <small style="color:#fd7e14;">(a inspecionar)</small>' : ''}</span>
         </label>
         <input type="number" step="0.01" min="0" placeholder="Valor" class="form-control form-control-sm"
           style="width:130px;" value="${balsaValoresSelecionados.get(b.id) || ''}" ${marcado ? '' : 'disabled'}

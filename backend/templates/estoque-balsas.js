@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const LOGO_PATH = path.resolve(__dirname, '..', 'assets', 'Logo-NS.png')
 
 const STATUS_LABEL = { disponivel: 'Disponível', locado: 'Locado', vendido: 'Vendido' }
+const CONDICAO_LABEL = { a_inspecionar: 'A inspecionar', inspecionada: 'Inspecionada', condenada: 'Condenada' }
 
 function escapeHtml(valor) {
   if (valor === null || valor === undefined) return ''
@@ -130,6 +131,7 @@ export function htmlEstoqueBalsas(balsas, { finalidade, situacao, filtros, contr
                 <th>Tipo</th>
                 <th>Armazém</th>
                 ${todas ? '<th>Status</th>' : ''}
+                <th>Condição</th>
                 ${colunaContrato ? '<th>Contrato</th>' : ''}
                 ${colunaContrato ? '<th>Retorno</th>' : ''}
               </tr>
@@ -146,6 +148,7 @@ export function htmlEstoqueBalsas(balsas, { finalidade, situacao, filtros, contr
                   <td>${escapeHtml(b.tipo)}</td>
                   <td>${escapeHtml(b.armazem) || '-'}</td>
                   ${todas ? `<td class="centro">${escapeHtml(STATUS_LABEL[b.status] || b.status)}</td>` : ''}
+                  <td class="centro">${escapeHtml(CONDICAO_LABEL[b.condicao] || b.condicao)}</td>
                   ${colunaContrato ? `<td>${textoContrato(b)}</td>` : ''}
                   ${colunaContrato ? `<td class="centro">${textoRetorno(b)}</td>` : ''}
                 </tr>

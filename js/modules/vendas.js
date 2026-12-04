@@ -249,7 +249,7 @@ function renderizarListaBalsasVenda(lista) {
           <input type="checkbox" value="${b.id}" class="checkbox-balsa-venda"
             ${marcado ? 'checked' : ''}
             onchange="toggleBalsaSelecionadaVenda(${b.id}, this.checked)">
-          <span>${esc(b.numeroSerie)} — ${esc(b.fabricante)} ${esc(b.modelo)}, capacidade ${esc(b.capacidade)}</span>
+          <span>${esc(b.numeroSerie)} — ${esc(b.fabricante)} ${esc(b.modelo)}, capacidade ${esc(b.capacidade)}${b.condicao === 'a_inspecionar' ? ' <small style="color:#fd7e14;">(a inspecionar)</small>' : ''}</span>
         </label>
         <input type="number" step="0.01" min="0" placeholder="Valor" class="form-control form-control-sm"
           style="width:130px;" value="${balsaValoresSelecionadosVenda.get(b.id) || ''}" ${marcado ? '' : 'disabled'}
