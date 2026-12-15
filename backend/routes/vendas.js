@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { prisma } from '../server.js'
 import { autenticar, exigirPerfil } from '../middleware/auth.js'
+import { acertarStatusCondenadas } from '../balsa-status.js'
 
 const router = Router()
 
@@ -99,17 +100,18 @@ router.post('/', autenticar, exigirPerfil('admin', 'gerente', 'vendedor'), async
     })
   }
 
-  const indisponiveis = balsasEncontradas.filter(b => b.status !== 'disponivel')
-  if (indisponiveis.length > 0) {
-    return res.status(400).json({
-      erro: `As seguintes balsas não estão disponíveis: ${indisponiveis.map(b => b.numeroSerie).join(', ')}`
-    })
-  }
-
+  // Condenada antes de indisponível: condenada tem status próprio e cairia na mensagem genérica
   const condenadas = balsasEncontradas.filter(b => b.condicao === 'condenada')
   if (condenadas.length > 0) {
     return res.status(400).json({
       erro: `As seguintes balsas estão condenadas: ${condenadas.map(b => b.patrimonio || b.numeroSerie).join(', ')}`
+    })
+  }
+
+  const indisponiveis = balsasEncontradas.filter(b => b.status !== 'disponivel')
+  if (indisponiveis.length > 0) {
+    return res.status(400).json({
+      erro: `As seguintes balsas não estão disponíveis: ${indisponiveis.map(b => b.numeroSerie).join(', ')}`
     })
   }
 
@@ -215,6 +217,8 @@ router.put('/:id', autenticar, exigirPerfil('admin', 'gerente', 'vendedor'), asy
         where: { id: { in: balsaIds }, status: 'vendido' },
         data: { status: 'disponivel' }
       })
+      // Condenada não volta como disponível
+      await acertarStatusCondenadas(tx, { id: { in: balsaIds } })
     }
 
     // Permite corrigir o valor individual de balsas já vinculadas — não adiciona/remove balsas da venda

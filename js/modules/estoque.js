@@ -10,6 +10,8 @@ const STATUS_LABEL = {
   disponivel: { texto: 'Disponível', cor: '#198754' },
   locado: { texto: 'Locado', cor: '#0d6efd' },
   vendido: { texto: 'Vendido', cor: '#6c757d' },
+  // Segue a condição (backend/balsa-status.js): condenada no estoque não é "disponível"
+  condenada: { texto: 'Condenada', cor: '#dc3545' },
 }
 
 function badgeStatus(status) {
@@ -122,6 +124,7 @@ export function inicializarEstoque(finalidade) {
         ${finalidade === 'locacao'
       ? '<option value="locado">Só locadas</option>'
       : '<option value="vendido">Só vendidas</option>'}
+        <option value="condenada">Só condenadas</option>
         <option value="todas">Todas</option>
       </select>
     </div>
@@ -217,7 +220,7 @@ const DIRECAO_ORDEM = 'asc'
 const CAMPOS_FILTRO = ['numeroSerie', 'patrimonio', 'fabricante', 'modelo', 'tipo', 'armazem', 'anoMin', 'anoMax', 'capacidade', 'condicao']
 
 // ===== CARREGA BALSAS DO BACKEND ==============================================
-// disponivel | locado | vendido | todas (seletor "Mostrar" — ver lerSituacao em routes/estoque.js)
+// disponivel | locado | vendido | condenada | todas (seletor "Mostrar" — ver lerSituacao em routes/estoque.js)
 const situacaoAtual = finalidade => document.getElementById(`situacao-${finalidade}`)?.value || 'disponivel'
 
 async function carregarBalsas(finalidade) {
@@ -271,7 +274,7 @@ window.exportarPdfEstoque = function (finalidade) {
   window.open(`${API}/estoque/pdf?${params}`, '_blank')
 }
 
-const CONTADOR_SITUACAO = { disponivel: 'disponível(is)', locado: 'locada(s)', vendido: 'vendida(s)', todas: 'no total' }
+const CONTADOR_SITUACAO = { disponivel: 'disponível(is)', locado: 'locada(s)', vendido: 'vendida(s)', condenada: 'condenada(s)', todas: 'no total' }
 
 function aplicarFiltros(finalidade, situacao) {
   let balsas = [...(balsasCache[finalidade] || [])]
@@ -362,7 +365,7 @@ function renderizarTabela(finalidade, balsas) {
             ${b.status === 'disponivel' && b.condicao !== 'condenada'
         ? `<button class="btn btn-sm btn-secondary" onclick="marcarStatusBalsa(${b.id}, 'vendido', '${finalidade}', '${b.condicao}')">Marcar vendido</button>`
         : ''}
-            ${b.status !== 'disponivel'
+            ${b.status !== 'disponivel' && b.status !== 'condenada'
         ? `<button class="btn btn-sm btn-success" onclick="marcarStatusBalsa(${b.id}, 'disponivel', '${finalidade}')">Reativar</button>`
         : ''}
           </div>
@@ -411,9 +414,10 @@ function atualizarBarraSelecao(finalidade) {
   }
 
   // Locar/Vender só com todas disponíveis e nenhuma condenada (o contrato/venda
-  // recusa); "Marcar como disponível" age só nas que não estão disponíveis
+  // recusa); "Marcar como disponível" age só nas locadas/vendidas (condenada só
+  // sai de condenada trocando a condição)
   const marcadas = (balsasCache[finalidade] || []).filter(b => selecionadas.has(b.id))
-  const indisponiveis = marcadas.filter(b => b.status !== 'disponivel').length
+  const indisponiveis = marcadas.filter(b => b.status === 'locado' || b.status === 'vendido').length
   const condenadas = marcadas.filter(b => b.condicao === 'condenada').length
   const aInspecionar = marcadas.filter(b => b.condicao === 'a_inspecionar').length
   const rotuloLote = finalidade === 'locacao' ? 'Locar selecionadas' : 'Vender selecionadas'
@@ -469,7 +473,7 @@ window.marcarCondicaoLote = async function (finalidade) {
 // Mesmo efeito do "Reativar" de cada linha, em várias de uma vez
 window.marcarDisponivelLote = async function (finalidade) {
   const selecionadas = balsasSelecionadas[finalidade]
-  const alvo = (balsasCache[finalidade] || []).filter(b => selecionadas.has(b.id) && b.status !== 'disponivel')
+  const alvo = (balsasCache[finalidade] || []).filter(b => selecionadas.has(b.id) && (b.status === 'locado' || b.status === 'vendido'))
   if (alvo.length === 0) return
 
   const locadas = alvo.filter(b => b.status === 'locado').length
@@ -1199,7 +1203,7 @@ window.editarBalsa = async function (id, finalidade) {
         ${b.status === 'disponivel' && b.condicao !== 'condenada'
       ? `<button type="button" class="btn btn-secondary" onclick="marcarStatusBalsa(${b.id}, 'vendido', '${finalidade}', '${b.condicao}')">Marcar vendido</button>`
       : ''}
-        ${b.status !== 'disponivel'
+        ${b.status !== 'disponivel' && b.status !== 'condenada'
       ? `<button type="button" class="btn btn-success" onclick="marcarStatusBalsa(${b.id}, 'disponivel', '${finalidade}')">Reativar</button>`
       : ''}
       </div>

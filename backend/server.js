@@ -36,6 +36,7 @@ import indicadoresRouter from './routes/indicadores.js'
 import { auditoria } from './middleware/auditoria.js'
 import { tratarErros } from './middleware/erros.js'
 import { extensaoDinheiro } from './dinheiro.js'
+import { acertarStatusCondenadas } from './balsa-status.js'
 import { notificarPagamentoAtrasado, notificarVencimentoContrato, notificarProblemaBackup } from './email.js'
 import fs from 'fs'
 
@@ -353,7 +354,13 @@ async function verificarBackup() {
   }
 }
 
-const JOBS = [limparOcsCanceladas, marcarPagamentosAtrasados, gerarParcelasMensais, avisarContratosVencendo, verificarBackup]
+// Status das balsas condenadas (backend/balsa-status.js): as rotas já acertam na
+// hora; o job pega as condenadas de antes da regra (2026-12-15) e qualquer caminho esquecido
+async function acertarBalsasCondenadas() {
+  await acertarStatusCondenadas(prisma)
+}
+
+const JOBS = [limparOcsCanceladas, marcarPagamentosAtrasados, gerarParcelasMensais, avisarContratosVencendo, verificarBackup, acertarBalsasCondenadas]
 
 // Um job que falha não pode impedir os outros nem derrubar o processo (promise
 // rejeitada sem catch dentro de timer encerra o Node)

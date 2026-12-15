@@ -7,6 +7,7 @@ import { prisma } from '../server.js'
 import { autenticar, exigirPerfil } from '../middleware/auth.js'
 import { htmlContratoLocacao } from '../templates/contrato-locacao.js'
 import { gerarPdf } from '../pdf-browser.js'
+import { acertarStatusCondenadas } from '../balsa-status.js'
 
 const router = Router()
 
@@ -252,14 +253,15 @@ async function validarBalsasParaLocacao(balsaIds) {
     return `As seguintes balsas não pertencem ao estoque de locação: ${finalidadeErrada.map(b => b.numeroSerie).join(', ')}`
   }
 
-  const indisponiveis = balsasEncontradas.filter(b => b.status !== 'disponivel')
-  if (indisponiveis.length > 0) {
-    return `As seguintes balsas não estão disponíveis: ${indisponiveis.map(b => b.numeroSerie).join(', ')}`
-  }
-
+  // Condenada antes de indisponível: condenada tem status próprio e cairia na mensagem genérica
   const condenadas = balsasEncontradas.filter(b => b.condicao === 'condenada')
   if (condenadas.length > 0) {
     return `As seguintes balsas estão condenadas: ${condenadas.map(b => b.patrimonio || b.numeroSerie).join(', ')}`
+  }
+
+  const indisponiveis = balsasEncontradas.filter(b => b.status !== 'disponivel')
+  if (indisponiveis.length > 0) {
+    return `As seguintes balsas não estão disponíveis: ${indisponiveis.map(b => b.numeroSerie).join(', ')}`
   }
 
   return null
@@ -421,6 +423,8 @@ router.post('/:id/balsas/:contratoBalsaId/devolucao', autenticar, exigirPerfil(.
     })
 
     await tx.balsa.updateMany({ where: { id: vinculo.balsaId, status: 'locado' }, data: { status: 'disponivel' } })
+    // Condenada não volta como disponível
+    await acertarStatusCondenadas(tx, { id: vinculo.balsaId })
     // Voltou do cliente: precisa de nova inspeção antes de sair de novo (condenada continua condenada)
     await tx.balsa.updateMany({ where: { id: vinculo.balsaId, condicao: 'inspecionada' }, data: { condicao: 'a_inspecionar' } })
 
@@ -605,6 +609,8 @@ router.put('/:id', autenticar, exigirPerfil(...PERFIS_GESTAO), async (req, res) 
         where: { id: { in: noContrato.map(cb => cb.balsaId) }, status: { in: ['locado', 'vendido'] } },
         data: { status: 'disponivel' }
       })
+      // Condenada não volta como disponível
+      await acertarStatusCondenadas(tx, { id: { in: noContrato.map(cb => cb.balsaId) } })
 
       // Encerrar = as balsas voltaram do cliente: nova inspeção antes de sair de
       // novo (mesma regra da devolução avulsa). Cancelar não mexe na condição.

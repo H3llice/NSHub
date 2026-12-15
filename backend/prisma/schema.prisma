@@ -308,7 +308,7 @@ model Balsa {
   // finalidade: locacao | venda
 
   status String @default("disponivel")
-  // status: disponivel | locado | vendido
+  // status: disponivel | locado | vendido | condenada ('condenada' segue a condição, ver backend/balsa-status.js)
 
   // Condição física, independente do status (regra do usuário, 2026-12-04):
   // a_inspecionar | inspecionada (pronta pra locar/vender) | condenada.

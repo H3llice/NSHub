@@ -7,10 +7,12 @@ import { prisma } from '../server.js'
 import { autenticar, exigirPerfil } from '../middleware/auth.js'
 import { gerarPdf } from '../pdf-browser.js'
 import { htmlEstoqueBalsas } from '../templates/estoque-balsas.js'
+import { statusPelaCondicao, acertarStatusCondenadas } from '../balsa-status.js'
 
 const router = Router()
 
 const FINALIDADES_VALIDAS = ['locacao', 'venda']
+// 'condenada' também é status, mas não se escolhe: segue a condição (ver balsa-status.js)
 const STATUS_VALIDOS = ['disponivel', 'locado', 'vendido']
 // Condição física, separada do status (ver Balsa.condicao no schema). Condenada
 // não pode ser locada nem vendida — contratos.js e vendas.js recusam também.
@@ -74,12 +76,12 @@ const upload = multer({
 })
 
 // ─── Situação (filtro de status da tela de estoque) ─────────────────────────────
-// ?situacao=disponivel | locado | vendido | todas. Sem situacao vale o formato
+// ?situacao=disponivel | locado | vendido | condenada | todas. Sem situacao vale o formato
 // antigo (?todas=1 = todas; nada = 'livres'), que é o que os formulários de
 // contrato/venda e o painel da tela Início usam: 'livres' = disponíveis que dá
-// pra locar/vender, ou seja, sem as condenadas. A tela de estoque manda
-// situacao=disponivel explícito e vê as condenadas também.
-const SITUACOES = ['disponivel', 'locado', 'vendido', 'todas']
+// pra locar/vender. Condenada tem status próprio (balsa-status.js); o filtro
+// de condição fica por garantia, caso o job ainda não tenha acertado alguma.
+const SITUACOES = ['disponivel', 'locado', 'vendido', 'condenada', 'todas']
 function lerSituacao(query) {
   if (SITUACOES.includes(query.situacao)) return query.situacao
   return query.todas ? 'todas' : 'livres'
@@ -182,7 +184,7 @@ router.get('/pdf', autenticar, async (req, res) => {
 
   const pdfBytes = await gerarPdf(htmlEstoqueBalsas(balsas, { finalidade, situacao, filtros, contratoAtual }), { preferCSSPageSize: true })
 
-  const nomeArquivo = `${finalidade === 'locacao' ? 'Estoque de locação' : 'Estoque de vendas'}${situacao === 'locado' ? ' - locadas' : situacao === 'vendido' ? ' - vendidas' : ''} ${new Date().toLocaleDateString('pt-BR').replaceAll('/', '-')}.pdf`
+  const nomeArquivo = `${finalidade === 'locacao' ? 'Estoque de locação' : 'Estoque de vendas'}${situacao === 'locado' ? ' - locadas' : situacao === 'vendido' ? ' - vendidas' : situacao === 'condenada' ? ' - condenadas' : ''} ${new Date().toLocaleDateString('pt-BR').replaceAll('/', '-')}.pdf`
   res.setHeader('Content-Type', 'application/pdf')
   res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(nomeArquivo)}`)
   res.send(Buffer.from(pdfBytes))
@@ -320,7 +322,7 @@ router.post('/', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) 
       patrimonio,
       observacoes: observacoes || null,
       finalidade,
-      ...(condicao ? { condicao } : {})
+      ...(condicao ? { condicao, status: statusPelaCondicao('disponivel', condicao) } : {})
     }
   }))
 
@@ -331,21 +333,24 @@ router.post('/', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) 
 // POST /estoque/disponivel-lote { ids: [...] }. Mesmo efeito do botão "Reativar"
 // de cada linha (PUT /:id { status }): só troca o status — não registra devolução
 // no contrato. Pra devolver balsa de contrato o caminho é o próprio contrato.
+// Condenada não volta a disponível por aqui (só trocando a condição); locada ou
+// vendida que esteja condenada sai como 'condenada'.
 router.post('/disponivel-lote', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) => {
   const ids = Array.isArray(req.body.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : []
   if (ids.length === 0) return res.status(400).json({ erro: 'Selecione ao menos uma balsa' })
 
   const { count } = await prisma.balsa.updateMany({
-    where: { id: { in: ids }, status: { not: 'disponivel' } },
+    where: { id: { in: ids }, status: { notIn: ['disponivel', 'condenada'] } },
     data: { status: 'disponivel' }
   })
+  await acertarStatusCondenadas(prisma, { id: { in: ids } })
   res.json({ atualizadas: count })
 })
 
 // ─── Trocar a condição de várias balsas (inspeção em lote) ─────────────────────
 // POST /estoque/condicao-lote { ids: [...], condicao }. Condenar balsa locada é
 // permitido (pode ter sido condenada na vistoria em campo); ela só não entra em
-// contrato/venda novo.
+// contrato/venda novo — o status muda quando ela voltar (balsa-status.js).
 router.post('/condicao-lote', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) => {
   const ids = Array.isArray(req.body.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : []
   if (ids.length === 0) return res.status(400).json({ erro: 'Selecione ao menos uma balsa' })
@@ -353,14 +358,19 @@ router.post('/condicao-lote', autenticar, exigirPerfil('admin', 'gerente'), asyn
     return res.status(400).json({ erro: `Condição inválida. Use: ${CONDICOES_VALIDAS.join(', ')}` })
   }
 
-  const { count } = await prisma.balsa.updateMany({
-    where: { id: { in: ids } },
-    data: { condicao: req.body.condicao }
+  const count = await prisma.$transaction(async tx => {
+    const { count } = await tx.balsa.updateMany({
+      where: { id: { in: ids } },
+      data: { condicao: req.body.condicao }
+    })
+    await acertarStatusCondenadas(tx, { id: { in: ids } })
+    return count
   })
   res.json({ atualizadas: count })
 })
 
 // ─── Editar balsa — inclui trocar status: disponivel | locado | vendido (só admin e gerente) ─
+// ('condenada' não vem no body: segue a condição)
 // 'locado' só passa se a balsa estiver num contrato ativo (ver abaixo)
 router.put('/:id', autenticar, exigirPerfil('admin', 'gerente'), async (req, res) => {
   const id = Number(req.params.id)
@@ -432,6 +442,15 @@ router.put('/:id', autenticar, exigirPerfil('admin', 'gerente'), async (req, res
       }
     }
     dados.status = status
+  }
+
+  // Status acompanha a condenação (balsa-status.js): condenar balsa disponível
+  // muda o status pra 'condenada'; tirar a condenação volta pra 'disponivel'
+  if (dados.condicao || dados.status) {
+    const atual = await prisma.balsa.findUnique({ where: { id }, select: { status: true, condicao: true } })
+    if (!atual) return res.status(404).json({ erro: 'Balsa não encontrada' })
+    const statusFinal = statusPelaCondicao(dados.status || atual.status, dados.condicao || atual.condicao)
+    if (statusFinal !== atual.status) dados.status = statusFinal
   }
 
   try {

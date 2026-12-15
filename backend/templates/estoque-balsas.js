@@ -9,7 +9,7 @@ import { fileURLToPath } from 'url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const LOGO_PATH = path.resolve(__dirname, '..', 'assets', 'Logo-NS.png')
 
-const STATUS_LABEL = { disponivel: 'Disponível', locado: 'Locado', vendido: 'Vendido' }
+const STATUS_LABEL = { disponivel: 'Disponível', locado: 'Locado', vendido: 'Vendido', condenada: 'Condenada' }
 const CONDICAO_LABEL = { a_inspecionar: 'A inspecionar', inspecionada: 'Inspecionada', condenada: 'Condenada' }
 
 function escapeHtml(valor) {
@@ -33,10 +33,11 @@ const SITUACAO_LABEL = {
   disponivel: 'Somente disponíveis',
   locado: 'Somente locadas',
   vendido: 'Somente vendidas',
+  condenada: 'Somente condenadas',
   todas: 'Todas as balsas (inclui locadas/vendidas)'
 }
 
-// finalidade: 'locacao' | 'venda'. situacao: disponivel | locado | vendido | todas
+// finalidade: 'locacao' | 'venda'. situacao: disponivel | locado | vendido | condenada | todas
 // (com 'todas' sai a coluna de status). filtros: textos tipo "Armazém: Manaus"
 // (vazio = sem filtro). contratoAtual: Map balsaId → { numero, ano, cliente, dataFim }
 // das locadas — vira as colunas Contrato e Retorno quando há balsa locada na lista.
