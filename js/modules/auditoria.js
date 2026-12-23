@@ -1,10 +1,8 @@
 import { esc } from './html.js'
 import { API, apiFetch, apiDados } from './api.js'
 
-// O log guarda método + rota (ver backend/middleware/auditoria.js) — aqui vira
-// um verbo legível. O último trecho da rota costuma dizer a ação específica
-// (marcar-pago, devolucao, restaurar...), então aparece junto.
-const ACAO_POR_METODO = { POST: 'Criou / executou', PUT: 'Alterou', PATCH: 'Alterou', DELETE: 'Removeu / cancelou' }
+// O texto de cada log (acao, registro, mudancas) já vem pronto do backend
+// (backend/auditoria-texto.js) — o mesmo das exportações PDF/CSV. A cor segue o método.
 const COR_POR_METODO = { POST: '#198754', PUT: '#0d6efd', PATCH: '#0d6efd', DELETE: '#dc3545' }
 
 // ===== RENDERIZA A PÁGINA (Cadastros → Auditoria, só admin) ===================
@@ -42,6 +40,10 @@ export function inicializarAuditoria() {
         <label style="font-size:12px;">Até</label>
         <input type="date" id="filtro-auditoria-ate" class="form-control form-control-sm" onchange="carregarAuditoria(1)">
       </div>
+      <div style="grid-column: span 2; display:flex; gap:8px; align-items:flex-end;">
+        <button class="btn btn-sm btn-outline-primary" style="flex:1; white-space:nowrap;" onclick="exportarAuditoria('pdf')">Exportar PDF</button>
+        <button class="btn btn-sm btn-outline-primary" style="flex:1; white-space:nowrap;" onclick="exportarAuditoria('csv')">Exportar CSV</button>
+      </div>
     </div>
 
     <div class="table-scroll">
@@ -51,8 +53,8 @@ export function inicializarAuditoria() {
             <th>Data / hora</th>
             <th>Usuário</th>
             <th>Ação</th>
-            <th>Onde</th>
-            <th>Dados enviados</th>
+            <th>Registro</th>
+            <th>Mudanças</th>
           </tr>
         </thead>
         <tbody id="tabela-auditoria">
@@ -79,16 +81,41 @@ async function carregarUsuariosFiltro() {
   }
 }
 
-window.carregarAuditoria = async function (pagina = 1) {
+function filtrosAuditoria() {
   const valor = id => document.getElementById(id)?.value || ''
-  const params = new URLSearchParams({ pagina })
-  const filtros = {
+  return {
     entidade: valor('filtro-auditoria-entidade'),
     entidadeId: valor('filtro-auditoria-entidadeId'),
     usuarioId: valor('filtro-auditoria-usuario'),
     de: valor('filtro-auditoria-de'),
     ate: valor('filtro-auditoria-ate'),
   }
+}
+
+// Abre em nova aba (PDF) ou baixa (CSV) — sem header Authorization, o token vai
+// na query. Exporta tudo que os filtros acham, não só a página na tela.
+window.exportarAuditoria = function (formato) {
+  const params = new URLSearchParams({ formato, token: localStorage.getItem('ns_token') || '' })
+  for (const [chave, v] of Object.entries(filtrosAuditoria())) if (v) params.append(chave, v)
+  window.open(`${API}/auditoria/exportar?${params}`, '_blank')
+}
+
+// Até 4 linhas aparecem direto; o resto fica no "ver mais"
+const LINHAS_VISIVEIS = 4
+
+function htmlMudancas({ titulo, linhas }) {
+  if (linhas.length === 0) return '<span style="color:#999;">—</span>'
+  const item = l => `<li>${esc(l)}</li>`
+  const lista = `<ul style="list-style:none; padding:0; margin:2px 0 0;">${linhas.slice(0, LINHAS_VISIVEIS).map(item).join('')}</ul>`
+  const resto = linhas.length > LINHAS_VISIVEIS
+    ? `<details><summary style="cursor:pointer; color:var(--acento);">ver mais ${linhas.length - LINHAS_VISIVEIS}</summary><ul style="list-style:none; padding:0; margin:0;">${linhas.slice(LINHAS_VISIVEIS).map(item).join('')}</ul></details>`
+    : ''
+  return `<small style="color:#999;">${esc(titulo)}</small>${lista}${resto}`
+}
+
+window.carregarAuditoria = async function (pagina = 1) {
+  const params = new URLSearchParams({ pagina })
+  const filtros = filtrosAuditoria()
   for (const [chave, v] of Object.entries(filtros)) if (v) params.append(chave, v)
 
   const tabela = document.getElementById('tabela-auditoria')
@@ -106,27 +133,15 @@ window.carregarAuditoria = async function (pagina = 1) {
     if (dados.registros.length === 0) {
       tabela.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#999; padding:30px;">Nenhum registro encontrado</td></tr>`
     } else {
-      tabela.innerHTML = dados.registros.map(r => {
-        const trechos = r.rota.split('/').filter(Boolean)
-        const ultimo = trechos[trechos.length - 1]
-        // Último trecho que não é número nem a própria área = ação específica (marcar-pago, devolucao...)
-        const detalhe = trechos.length > 1 && isNaN(Number(ultimo)) ? ` (${esc(ultimo)})` : ''
-        const dadosTxt = r.dados ? JSON.stringify(r.dados) : ''
-
-        return `
+      tabela.innerHTML = dados.registros.map(r => `
           <tr>
             <td style="white-space:nowrap;">${new Date(r.criadoEm).toLocaleString('pt-BR')}</td>
             <td>${esc(r.usuarioNome) || '<span style="color:#999;">—</span>'}</td>
-            <td><span style="color:${COR_POR_METODO[r.metodo] || '#333'}; font-weight:600;">${ACAO_POR_METODO[r.metodo] || esc(r.metodo)}</span>${detalhe}</td>
-            <td>${esc(r.entidade)}${r.entidadeId ? ` nº ${r.entidadeId}` : ''}<br><small style="color:#999;">${esc(r.rota)}</small></td>
-            <td style="max-width:360px;">
-              ${dadosTxt
-            ? `<details><summary style="cursor:pointer; color:var(--acento);">ver</summary><pre style="white-space:pre-wrap; word-break:break-word; font-size:11px; margin:6px 0 0;">${esc(JSON.stringify(r.dados, null, 2))}</pre></details>`
-            : '<span style="color:#999;">—</span>'}
-            </td>
+            <td><span style="color:${COR_POR_METODO[r.metodo] || '#333'}; font-weight:600;">${esc(r.acao)}</span></td>
+            <td>${esc(r.registro)}</td>
+            <td style="max-width:420px; word-break:break-word;">${htmlMudancas(r.mudancas)}</td>
           </tr>
-        `
-      }).join('')
+        `).join('')
     }
 
     document.getElementById('contador-auditoria').innerHTML = `

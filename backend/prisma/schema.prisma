@@ -1499,6 +1499,10 @@ model LogAuditoria {
   // entidade: primeiro trecho da rota (contratos, ocs, pagamentos...)
   entidadeId  Int?
   dados       Json?
+  // dados: o que foi enviado na requisição. alteracoes: o que mudou no registro
+  // ({ tipo: alterado, campos: [{ campo, antes, depois }] } | { tipo: criado|removido, registro })
+  // — só nas rotas mapeadas em middleware/auditoria.js; logs antigos não têm
+  alteracoes  Json?
   criadoEm    DateTime @default(now())
 
   @@index([criadoEm])
