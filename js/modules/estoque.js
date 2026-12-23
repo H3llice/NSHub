@@ -274,6 +274,15 @@ window.exportarPdfEstoque = function (finalidade) {
   window.open(`${API}/estoque/pdf?${params}`, '_blank')
 }
 
+// PDF só das balsas marcadas, ignorando os filtros (a seleção pode ter balsa que
+// o filtro atual esconde). Mesma rota, com ?ids=
+window.exportarPdfSelecionadas = function (finalidade) {
+  const ids = (balsasCache[finalidade] || []).filter(b => balsasSelecionadas[finalidade].has(b.id)).map(b => b.id)
+  if (ids.length === 0) return
+  const params = new URLSearchParams({ finalidade, situacao: situacaoAtual(finalidade), ids: ids.join(','), token: localStorage.getItem('ns_token') || '' })
+  window.open(`${API}/estoque/pdf?${params}`, '_blank')
+}
+
 const CONTADOR_SITUACAO = { disponivel: 'disponível(is)', locado: 'locada(s)', vendido: 'vendida(s)', condenada: 'condenada(s)', todas: 'no total' }
 
 function aplicarFiltros(finalidade, situacao) {
@@ -444,6 +453,7 @@ function atualizarBarraSelecao(finalidade) {
       </select>
       <button class="btn btn-sm btn-outline-primary" onclick="marcarCondicaoLote('${finalidade}')">Aplicar</button>
     </span>
+    <button class="btn btn-sm btn-outline-primary" onclick="exportarPdfSelecionadas('${finalidade}')">Exportar PDF das selecionadas</button>
     <button class="btn btn-sm btn-outline-secondary" onclick="limparSelecaoBalsas('${finalidade}')">Limpar seleção</button>
   `
 }

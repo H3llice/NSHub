@@ -120,6 +120,7 @@ router.get('/', autenticar, async (req, res) => {
 
 // ─── PDF do estoque (link em nova aba, token via ?token=) ─────────────────────
 // GET /estoque/pdf?finalidade=locacao[&situacao=...][&armazem=...&capacidade=...]
+// ou ?ids=1,2,3 — só as balsas selecionadas na tela, sem os filtros
 // Os filtros são os mesmos da tela (js/modules/estoque.js → aplicarFiltros) e
 // com a mesma regra: texto é "contém" sem diferenciar maiúscula, capacidade é
 // exata e ano é faixa. Se mudar lá, mudar aqui, senão o PDF sai diferente da tabela.
@@ -139,6 +140,13 @@ router.get('/pdf', autenticar, async (req, res) => {
   const situacao = lerSituacao(req.query)
   if (!FINALIDADES_VALIDAS.includes(finalidade)) {
     return res.status(400).json({ erro: `Finalidade inválida. Use: ${FINALIDADES_VALIDAS.join(', ')}` })
+  }
+
+  const ids = String(req.query.ids || '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0)
+  if (ids.length > 0) {
+    // Seleção: só as marcadas (da finalidade da tela), em qualquer situação
+    const balsas = await prisma.balsa.findMany({ where: { finalidade, id: { in: ids } }, orderBy: { capacidade: 'asc' } })
+    return enviarPdfEstoque(res, balsas, { finalidade, situacao, filtros: [`Somente as ${balsas.length} balsa(s) selecionada(s)`] })
   }
 
   const where = { finalidade, ...whereSituacao(situacao) }
@@ -165,6 +173,10 @@ router.get('/pdf', autenticar, async (req, res) => {
   if (capacidade !== null) { balsas = balsas.filter(b => b.capacidade === capacidade); filtros.push(`Capacidade: ${capacidade}`) }
   if (where.condicao) filtros.push(`Condição: ${CONDICAO_TEXTO[where.condicao]}`)
 
+  await enviarPdfEstoque(res, balsas, { finalidade, situacao, filtros })
+})
+
+async function enviarPdfEstoque(res, balsas, { finalidade, situacao, filtros }) {
   // Contrato em que cada balsa locada está agora (passagem sem devolvidaEm).
   // Map balsaId → { numero, ano, cliente, dataFim }
   const contratoAtual = new Map()
@@ -188,7 +200,7 @@ router.get('/pdf', autenticar, async (req, res) => {
   res.setHeader('Content-Type', 'application/pdf')
   res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(nomeArquivo)}`)
   res.send(Buffer.from(pdfBytes))
-})
+}
 
 // ─── Próximo patrimônio de uma sigla (prévia no formulário) ───────────────────
 // Só prévia: o número de verdade é gerado na hora de gravar (outro cadastro
