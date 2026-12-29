@@ -8,6 +8,7 @@ export const FUNCOES = {
   gerente_financeiro: 'GERENTE FINANCEIRO',
   auxiliar_manutencao: 'AUXILIAR DE MANUTENÇÃO',
   assistente_administrativo: 'ASSISTENTE ADMINISTRATIVO',
+  analista_administrativo: 'ANALISTA ADMINISTRATIVO',
   assistente_comercial: 'ASSISTENTE COMERCIAL',
   tecnico_n1: 'TÉCNICO DE MANUTENÇÃO N1',
   tecnico_n2: 'TÉCNICO DE MANUTENÇÃO N2',

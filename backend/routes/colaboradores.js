@@ -14,7 +14,7 @@ const PERFIS_GESTAO = ['admin', 'gerente']
 // Funções (cargos) — mesmas chaves de js/modules/funcoes-colaborador.js
 const FUNCOES = [
   'gerente_operacional', 'gerente_comercial', 'gerente_administrativo', 'gerente_financeiro',
-  'auxiliar_manutencao', 'assistente_administrativo', 'assistente_comercial',
+  'auxiliar_manutencao', 'assistente_administrativo', 'analista_administrativo', 'assistente_comercial',
   'tecnico_n1', 'tecnico_n2', 'tecnico_n3', 'engenheiro', 'analista_sistemas', 'estagiario'
 ]
 const TIPOS_CONTRATO = ['mensalista', 'intermitente']

@@ -27,6 +27,7 @@ const LABEL_FUNCAO = {
   gerente_financeiro: 'Gerente Financeiro',
   auxiliar_manutencao: 'Auxiliar de Manutenção',
   assistente_administrativo: 'Assistente Administrativo',
+  analista_administrativo: 'Analista Administrativo',
   assistente_comercial: 'Assistente Comercial',
   tecnico_n1: 'Técnico de Manutenção N1',
   tecnico_n2: 'Técnico de Manutenção N2',
